@@ -47,6 +47,17 @@ vi.mock('fs/promises', () => ({
   unlink: unlinkMock
 }))
 
+// The import chain reads through the archive-transparent fs, so its mocks are the ones that count.
+vi.mock('../../filesystem/asar-transparent-fs', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  lstat: lstatMock,
+  open: openMock,
+  readdirWithFileTypes: readdirMock,
+  realpath: realpathMock,
+  rm: rmMock,
+  unlink: unlinkMock
+}))
+
 import { registerFilesystemMutationHandlers } from './mutations/filesystem-mutations'
 
 const REPO_PATH = path.resolve('/workspace/repo')

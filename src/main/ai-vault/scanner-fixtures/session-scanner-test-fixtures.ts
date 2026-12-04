@@ -80,6 +80,8 @@ export function isolatedScanRoots(root: string) {
     jcodeSessionsDir: join(root, 'jcode-sessions'),
     kiroSessionsDir: join(root, 'kiro-sessions'),
     kiroV3SessionsDir: join(root, 'kiro-v3-sessions'),
+    // Unset falls back to the user’s real ~/.dsh, which adds live sessions to every scan.
+    dshSessionsDir: join(root, 'dsh-sessions'),
     orcaJournalDbPath: join(root, 'agent-session-domain.db')
   }
 }

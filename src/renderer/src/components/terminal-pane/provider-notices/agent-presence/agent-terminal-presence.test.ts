@@ -31,15 +31,16 @@ function makeTab(
   }
 }
 
+const FIXED_UPDATED_AT = 1_700_000_000_000
+
 function makeStatus(paneKey: string, agentType: AgentStatusEntry['agentType']): AgentStatusEntry {
-  const now = Date.now()
   return {
     paneKey,
     agentType,
     state: 'working',
     prompt: '',
-    updatedAt: now,
-    stateStartedAt: now,
+    updatedAt: FIXED_UPDATED_AT,
+    stateStartedAt: FIXED_UPDATED_AT,
     stateHistory: []
   }
 }

@@ -26,9 +26,9 @@ vi.mock('node:fs/promises', () => ({
   stat: async (path: string) => {
     const contents = files.get(path)
     if (!contents) {
-      const error = new Error(
+      const error: NodeJS.ErrnoException = new Error(
         `ENOENT: no such file or directory, stat '${path}'`
-      ) as NodeJS.ErrnoException
+      )
       error.code = 'ENOENT'
       throw error
     }

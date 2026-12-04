@@ -67,6 +67,7 @@ export function MobileHomeBotsTab(props: {
   const { onBarHeightChange } = props
   const onBarHeight = useCallback(
     (height: number) => {
+      // oxlint-disable-next-line react-doctor/no-adjust-state-on-prop-change -- Why: the bar's measured height is the only source of this state; the parent's callback identity must not reset it.
       setBarHeight(height)
       onBarHeightChange(height)
     },

@@ -276,6 +276,7 @@ export function useMobileConnectSignIn(
       signInFallback &&
       (liveSignInPageId === signInFallback.tab.browserPageId || fallbackSuperseded)
     ) {
+      // oxlint-disable-next-line react-doctor/no-adjust-state-on-prop-change -- Why: the fallback must drop as soon as the live tab appears or the authoritative snapshot supersedes it, so the sheet never shows a stale sign-in page.
       setSignInFallback(null)
     }
   }, [fallbackSuperseded, liveSignInPageId, signInFallback])

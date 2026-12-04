@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { PLUGIN_WORKSPACE_ACTION_HANDLERS } from './plugin-host-workspace-method-bindings'
 import type { PluginHostMethodContext } from './plugin-host-method-bind'
 import type { PluginHostServices } from './plugin-host-method-bindings'
@@ -47,7 +47,7 @@ describe('the prompt of a launch', () => {
     })
   })
 
-  it('goes to the running agent when the agent takes its prompt only after it starts', async () => {
+  it('carries the prompt on the launch even for an agent that takes it only after it starts', async () => {
     const runtimeCalls: { method: string; params: unknown }[] = []
     const prepared = PLUGIN_WORKSPACE_ACTION_HANDLERS['agent.launch'].prepare({
       workspaceId: 'wt-local-1',
@@ -61,14 +61,10 @@ describe('the prompt of a launch', () => {
     }
     await prepared.execute(localContext(runtimeCalls))
 
-    // Such an agent refuses a prompt on its launch command, so the launch carries none and the
-    // prompt follows into the agent that is already running.
-    expect(runtimeCalls[0]?.params).not.toHaveProperty('prompt')
-    await vi.waitFor(() => {
-      expect(runtimeCalls).toHaveLength(2)
-    })
-    expect(runtimeCalls[1]?.params).toMatchObject({
-      reuseTerminal: { handle: 'local-handle' },
+    // Such an agent refuses a prompt on its launch command, but the runtime, not this host,
+    // decides that: the launch still carries the prompt, so no host can drop it on the way.
+    expect(runtimeCalls).toHaveLength(1)
+    expect(runtimeCalls[0]?.params).toMatchObject({
       prompt: { text: 'do the work', delivery: 'submit' }
     })
   })

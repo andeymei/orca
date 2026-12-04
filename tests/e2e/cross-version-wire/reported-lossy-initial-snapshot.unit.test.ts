@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import { createHostTerminalRuntimeStub } from './host-terminal-runtime-stub'
-import { createTerminalWireLink } from './terminal-wire-link'
+import { createTerminalWireLink, terminalWireWindowStubLeaked } from './terminal-wire-link'
 import {
   loadTerminalWireBuild,
   WORKING_TREE,
@@ -25,7 +25,7 @@ beforeAll(async () => {
 }, TIMEOUT_MS)
 
 afterEach(() => {
-  expect(typeof globalThis.window).toBe('undefined')
+  expect(terminalWireWindowStubLeaked()).toBe(false)
 })
 
 async function runLossyInitialSnapshotPair(args: {
@@ -112,6 +112,7 @@ function readTerminalText(terminal: Terminal): string {
 }
 
 describe('reported mixed-version lossy initial snapshot', () => {
+  // Why: the pair extracts release checkouts and drives both builds over the wire.
   it(
     'paints the old host image exactly once with the candidate client',
     async () => {
@@ -135,6 +136,7 @@ describe('reported mixed-version lossy initial snapshot', () => {
     TIMEOUT_MS
   )
 
+  // Why: the pair extracts release checkouts and drives both builds over the wire.
   it(
     'paints the latest host image exactly once with the candidate client',
     async () => {

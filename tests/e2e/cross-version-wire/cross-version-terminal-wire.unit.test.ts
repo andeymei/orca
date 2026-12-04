@@ -7,6 +7,7 @@ import {
   runTerminalSkewJourney,
   type JourneyRecord
 } from './terminal-skew-journey'
+import { terminalWireWindowStubLeaked } from './terminal-wire-link'
 import {
   loadTerminalWireBuild,
   WORKING_TREE,
@@ -64,7 +65,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   // Each journey installs and removes its own window stub; fail loudly if one leaked.
-  expect(typeof globalThis.window).toBe('undefined')
+  expect(terminalWireWindowStubLeaked()).toBe(false)
 })
 
 function expectJourneyActuallyRan(record: JourneyRecord): void {
@@ -132,6 +133,7 @@ describe('cross-version remote terminal wire', () => {
     ])
   })
 
+  // Why: the journey extracts release checkouts and drives both builds over the wire.
   it(
     'old client against new server completes the journey',
     async () => {
@@ -144,6 +146,7 @@ describe('cross-version remote terminal wire', () => {
     SUITE_TIMEOUT_MS
   )
 
+  // Why: the journey extracts release checkouts and drives both builds over the wire.
   it(
     'new client against old server completes the journey',
     async () => {
@@ -165,6 +168,7 @@ describe('cross-version remote terminal wire', () => {
     })
   })
 
+  // Why: the journey extracts release checkouts and drives both builds over the wire.
   it(
     'new client handles a release without terminal mode metadata',
     async () => {

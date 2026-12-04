@@ -427,6 +427,7 @@ const NOT_LAYOUT_WRITES = new Set([
   'agentSession.agents',
   'agentSession.approveAutoReviewDenial',
   'agentSession.backgroundCommand',
+  'agentSession.backgroundList',
   'agentSession.cancel',
   'agentSession.cancelUsageLimitContinue',
   'agentSession.ensure',

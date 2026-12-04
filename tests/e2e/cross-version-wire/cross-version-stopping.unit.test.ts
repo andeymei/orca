@@ -19,6 +19,11 @@ const NOW = 1_000_000
 type Summary = Record<string, unknown>
 type Row = Record<string, unknown>
 type Fold = (summary: Summary) => { state: string; mainAgent: Record<string, unknown> }
+/** The phone's translate function; newer phone builds translate their labels before drawing them. */
+type Translate = (key: string, fallback: string) => string
+
+/** A translate function that keeps every label in the text its caller falls back to. */
+const FALLBACK_TRANSLATE: Translate = (_key, fallback) => fallback
 
 type HostRowModules = {
   collectRuntimeWorktreeAgentSources: (args: Record<string, unknown>) => unknown
@@ -28,7 +33,8 @@ type HostRowModules = {
 type Build = {
   fold: Fold
   agentDotState: (row: Row, now: number) => string
-  agentDisplayLabel: (row: Row, now: number) => string
+  /** Newer phone builds translate their labels, so the translate function travels with the row. */
+  agentDisplayLabel: (row: Row, now: number, t?: Translate) => string
   host: HostRowModules
 }
 
@@ -166,7 +172,7 @@ describe('cross-version Stopping', () => {
     expect(row.mainAgent).toMatchObject({ stopping: true })
     expect(oldBuild.agentDotState(row, NOW)).toBe('working')
     expect(oldBuild.agentDisplayLabel(row, NOW)).toBe('running the tests')
-    expect(newBuild.agentDisplayLabel(row, NOW)).toBe('Stopping…')
+    expect(newBuild.agentDisplayLabel(row, NOW, FALLBACK_TRANSLATE)).toBe('Stopping…')
   })
 
   it('a NEW reader of an old host never reads Stopping, which that host never publishes', () => {
@@ -174,6 +180,6 @@ describe('cross-version Stopping', () => {
     expect(newBuild.fold(oldSummary)).toEqual({ state: 'working', mainAgent: { state: 'working' } })
     const row = publishRow(oldBuild.host, { state: 'working', stateStartedAt: NOW - 60_000 })
     expect(newBuild.agentDotState(row, NOW)).toBe('working')
-    expect(newBuild.agentDisplayLabel(row, NOW)).toBe('running the tests')
+    expect(newBuild.agentDisplayLabel(row, NOW, FALLBACK_TRANSLATE)).toBe('running the tests')
   })
 })

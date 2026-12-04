@@ -1,6 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runProcess } from '@orca/process-host'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { findOwnAgentCli } = vi.hoisted(() => ({ findOwnAgentCli: vi.fn() }))
@@ -62,6 +63,10 @@ async function runFakeUpdater(
     ].join('\n')
   )
   chmodSync(program, 0o755)
+  // The first exec of a freshly written script costs a one-time macOS assessment. The fake clock
+  // runs far faster than real time, so that unrelated cost would land inside the measured window
+  // and read as minutes of updater time.
+  await runProcess({ program, args: ['--version'], timeoutMs: 10_000 })
   findOwnAgentCli.mockResolvedValue({
     program,
     realPath: realPath ?? program,

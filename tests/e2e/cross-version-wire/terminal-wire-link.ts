@@ -40,6 +40,18 @@ function rawOpcodeOf(bytes: Uint8Array): number {
   return bytes.length > 2 ? bytes[2]! : -1
 }
 
+/** Every window stub this module installed, so a journey that forgot to dispose is still caught. */
+const installedWindowStubs = new Set<object>()
+
+/**
+ * Whether a journey left its window stub installed. `globalThis.window` can exist for other reasons —
+ * the headless xterm polyfill points it at the global object — so the stub is recognised by identity.
+ */
+export function terminalWireWindowStubLeaked(): boolean {
+  const current = Object.getOwnPropertyDescriptor(globalThis, 'window')?.value
+  return [...installedWindowStubs].some((stub) => stub === current)
+}
+
 function describeFrame(
   direction: ObservedFrame['direction'],
   frame: TerminalStreamFrame,
@@ -180,14 +192,16 @@ export function createTerminalWireLink(args: {
     }
   }
 
-  vi.stubGlobal('window', {
+  const windowStub = {
     api: {
       runtimeEnvironments: {
         subscribe: vi.fn(subscribe)
       }
     },
     location: { search: '' }
-  })
+  }
+  installedWindowStubs.add(windowStub)
+  vi.stubGlobal('window', windowStub)
 
   return {
     observed,

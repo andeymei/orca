@@ -9,26 +9,49 @@ import type { HostProfile } from '../../host-catalog/host-profile'
 import { directPathForEndpoint } from '../relay/mobile-direct-endpoint-probe'
 import { startMobileEndpointLifecycle } from './mobile-endpoint-lifecycle'
 import { watchHostRevocation } from './host-revocation-watch'
+import {
+  setHostPairingRefused,
+  setHostReachesOffLan
+} from '../../host-descriptors/direct-pairing-installations'
+import { isTailscaleEndpoint } from '../../../../src/shared/remote-runtime/remote-runtime-tailscale-hint'
 import { createUndialableDirectClient, skipsDirectEndpoint } from './undialable-direct-endpoint'
 import { readvertiseOnPageChange } from './mobile-runtime-capability-negotiation'
 
-export function openHostLogicalClient(host: HostProfile, onLog: ConnectionLogSink): RpcClient {
+export function openHostLogicalClient(
+  host: HostProfile,
+  onLog: ConnectionLogSink,
+  options?: { previouslyConnected?: boolean }
+): RpcClient {
   // Keep app-visible RPC/subscription identity stable while replacing physical sockets.
   // Web runs no relay supervisor, so it must keep dialing whatever endpoint it has.
   const logical = createStableLogicalRpcClient(
     Platform.OS !== 'web' && skipsDirectEndpoint(host)
       ? createUndialableDirectClient()
-      : connect(host.endpoint, host.deviceToken, host.publicKeyB64, { onLog, hostId: host.id }),
+      : connect(host.endpoint, host.deviceToken, host.publicKeyB64, {
+          onLog,
+          hostId: host.id,
+          previouslyConnected: options?.previouslyConnected
+        }),
     directPathForEndpoint(host.endpoint)
   )
   if (Platform.OS === 'web') {
     return logical
   }
 
+  setHostReachesOffLan(host.id, host.relay !== undefined || isTailscaleEndpoint(host.endpoint))
   const endpointLifecycle = startMobileEndpointLifecycle(logical, host, onLog)
-  endpointLifecycle.setForeground(AppState.currentState === 'active')
+  let wasBackgrounded = AppState.currentState === 'background'
+  endpointLifecycle.setForeground(AppState.currentState === 'active', false)
   const appStateSubscription = AppState.addEventListener('change', (state) => {
-    endpointLifecycle.setForeground(state === 'active')
+    if (state === 'background') {
+      wasBackgrounded = true
+    }
+    const active = state === 'active'
+    const fromBackground = active && wasBackgrounded
+    if (active) {
+      wasBackgrounded = false
+    }
+    endpointLifecycle.setForeground(active, fromBackground)
   })
   // A definite revocation (K6): cached screens go at once and stay gone until the desktop accepts this
   // phone again; drafts stay until the host is removed.
@@ -37,6 +60,7 @@ export function openHostLogicalClient(host: HostProfile, onLog: ConnectionLogSin
     const store = processDeviceStore()
     store.fenceHostCache(host.id, revoked)
     setKeptBotsRevoked(host.id, revoked)
+    setHostPairingRefused(host.id, revoked)
     if (revoked) {
       void store.wipeHost(host.id, ['cache']).catch(() => undefined)
     }
@@ -49,6 +73,8 @@ export function openHostLogicalClient(host: HostProfile, onLog: ConnectionLogSin
     endpointLifecycle.stop()
     closeLogical()
   }
+  logical.setHeld = (held) => endpointLifecycle.setHeld?.(held)
+  logical.notifyDemand = () => endpointLifecycle.demand?.()
   const notifyLogicalForeground = logical.notifyForeground
   logical.notifyForeground = (reason = 'focus') => {
     // Foreground nudges probe/replace; re-entering setForeground would suspend healthy relays.

@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { NativeChatAttachmentOwner } from '../uploads/native-chat-attachment-owner'
+import type { ClipboardPasteContent } from '../../../../../../shared/clipboard/clipboard-paste-content'
 import {
   createNativeChatQueuedEditDraft,
   handBackNativeChatQueuedEdit,
@@ -37,14 +38,14 @@ const mocks = vi.hoisted(() => {
     owner: NativeChatAttachmentOwner
     remoteTarget: boolean
     stat: ReturnType<typeof vi.fn>
-    readText: ReturnType<typeof vi.fn>
+    readPasteContent: ReturnType<typeof vi.fn>
     upload: ReturnType<typeof vi.fn>
     tabsByWorktree: Record<string, { id: string }[]>
   } = {
     owner: { kind: 'local' },
     remoteTarget: false,
     stat: vi.fn(),
-    readText: vi.fn(),
+    readPasteContent: vi.fn(),
     upload: vi.fn(),
     tabsByWorktree: { 'workspace-1': [{ id: 'tab-1' }] }
   }
@@ -127,7 +128,6 @@ function Probe({
     setCaret,
     resolveAttachmentOwner: external.resolveAttachmentOwner,
     resolveLandingTarget: external.resolveLandingTarget,
-    attachResolvedPaths: attachments.attachResolvedPaths,
     attachCopiedFiles: external.attachExternalPaths,
     captureExternalPaths: () => external.captureExternalDrop(undefined, { focus: false }),
     captureCopiedFiles: (options) => external.captureReservedAttachments(undefined, options),
@@ -181,13 +181,22 @@ beforeEach(() => {
   mocks.remoteTarget = false
   mocks.stat.mockReset().mockResolvedValue(undefined)
   mocks.tabsByWorktree = { 'workspace-1': [{ id: 'tab-1' }] }
+  mocks.readPasteContent.mockReset().mockResolvedValue({
+    text: '',
+    filePaths: [],
+    linkHtml: '',
+    hasImage: false
+  })
   vi.stubGlobal('api', {
     fs: {
       stat: mocks.stat,
       getPathForFile: (file: File) => `/Users/me/${file.name}`,
       uploadPathsToAgentSessionAttachments: mocks.upload
     },
-    ui: { readClipboardText: mocks.readText, readClipboardImageThumbnail: async () => null }
+    ui: {
+      readClipboardPasteContent: mocks.readPasteContent,
+      readClipboardImageThumbnail: async () => null
+    }
   })
   container = document.createElement('div')
   document.body.append(container)
@@ -333,9 +342,9 @@ describe('a macOS paste the clipboard shows is Finder files', () => {
   let answer: (text: string) => void = () => {}
   beforeEach(() => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
-    mocks.readText.mockReset().mockReturnValue(
-      new Promise<string>((resolve) => {
-        answer = resolve
+    mocks.readPasteContent.mockReset().mockReturnValue(
+      new Promise<ClipboardPasteContent>((resolve) => {
+        answer = (text) => resolve({ text, filePaths: [], linkHtml: '', hasImage: false })
       })
     )
   })
@@ -398,7 +407,7 @@ describe('a macOS paste the clipboard shows is Finder files', () => {
     }
   )
 
-  it('does not bring back a paste that disabling the composer cleared', async () => {
+  it('keeps a clipboard paste that was still saving when the composer was disabled', async () => {
     composing = false
     await render('workspace-1')
     pasteFinderCopy(['a.png', 'notes.txt'])
@@ -406,9 +415,10 @@ describe('a macOS paste the clipboard shows is Finder files', () => {
     await render('workspace-1')
     await answerClipboard('a.png\nnotes.txt')
     expect(nativeChatPendingAttachmentSnapshot('drop-test')).toEqual([])
-    expect(latest().imageAttachments).toEqual([])
-    expect(container.querySelector('[data-draft]')?.textContent).toBe('')
-    expect(mocks.stat).not.toHaveBeenCalled()
+    expect(latest().imageAttachments.map(({ path }) => path)).toEqual(['/Users/me/a.png'])
+    expect(container.querySelector('[data-draft]')?.textContent).toBe('@/Users/me/notes.txt ')
+    // The paste survived the disable, so both files were read from disk.
+    expect(mocks.stat).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -422,7 +432,7 @@ describe('captured edit picker and menu destination', () => {
           'original-bottom'
         )
         let pickerAnswer = (_paths: string[]) => {}
-        let clipboardAnswer = (_read: string) => {}
+        let clipboardAnswer = (_read: ClipboardPasteContent) => {}
         window.api.shell = {
           ...window.api.shell,
           pickAttachments: () =>
@@ -430,12 +440,11 @@ describe('captured edit picker and menu destination', () => {
               pickerAnswer = resolve
             })
         }
-        window.api.ui.readClipboardFilePaths = async () => ['/late.txt', '/late.png']
-        window.api.ui.clipboardHasImage = async () => false
-        window.api.ui.readClipboardText = () =>
-          new Promise((resolve) => {
+        window.api.ui.readClipboardPasteContent = () =>
+          new Promise<ClipboardPasteContent>((resolve) => {
             clipboardAnswer = resolve
           })
+        window.api.ui.clipboardHasImage = async () => false
         composing = false
         await act(async () => root.render(<Probe worktreeId="workspace-1" scope={edit.scopeKey} />))
         act(() => (route === 'picker' ? latest().pickAttachments() : latest().pasteFromClipboard()))
@@ -447,7 +456,12 @@ describe('captured edit picker and menu destination', () => {
         act(() => root.unmount())
         await act(async () => {
           pickerAnswer(['/late.txt', '/late.png'])
-          clipboardAnswer('/late.txt\n/late.png')
+          clipboardAnswer({
+            text: '/late.txt\n/late.png',
+            filePaths: ['/late.txt', '/late.png'],
+            linkHtml: '',
+            hasImage: false
+          })
           await new Promise((resolve) => setTimeout(resolve, 0))
         })
         const bottom = readNativeChatComposerDraft('original-bottom')

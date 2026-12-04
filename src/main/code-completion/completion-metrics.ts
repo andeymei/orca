@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { writeSecureFileAsync } from '../../shared/secure-storage/secure-file-async-write'
 import {
   CODE_COMPLETION_LATENCY_SAMPLE_LIMIT,
@@ -11,22 +12,28 @@ import {
   type CodeCompletionMetricsFile
 } from '../../shared/code-completion/code-completion-metrics'
 
-const metricCountsSchema = z.object({
-  shown: z.number().int().nonnegative(),
-  accepted: z.number().int().nonnegative(),
-  partial: z.number().int().nonnegative(),
-  kept: z.number().int().nonnegative(),
-  undone: z.number().int().nonnegative(),
-  stale: z.number().int().nonnegative()
-})
+const metricCountsSchema = lazyZodSchema(() =>
+  z.object({
+    shown: z.number().int().nonnegative(),
+    accepted: z.number().int().nonnegative(),
+    partial: z.number().int().nonnegative(),
+    kept: z.number().int().nonnegative(),
+    undone: z.number().int().nonnegative(),
+    stale: z.number().int().nonnegative()
+  })
+)
 
-const metricModelSchema = metricCountsSchema.extend({
-  latencySamples: z.array(z.number().int().nonnegative())
-})
+const metricModelSchema = lazyZodSchema(() =>
+  metricCountsSchema.extend({
+    latencySamples: z.array(z.number().int().nonnegative())
+  })
+)
 
-const metricsFileSchema = z.object({
-  models: z.record(z.string(), metricModelSchema)
-})
+const metricsFileSchema = lazyZodSchema(() =>
+  z.object({
+    models: z.record(z.string(), metricModelSchema)
+  })
+)
 
 function completionMetricsFile(): string {
   return join(homedir(), '.orca', 'code-completion-metrics.json')

@@ -6,6 +6,7 @@ import type { RuntimeMessageWaiters } from '../orchestration/mailbox/runtime-mes
 import type { RuntimeMobileDictationController } from '../speech/runtime-mobile-dictation-controller'
 import type { RuntimeMobileNotificationController } from '../push/notifications/runtime-mobile-notification-controller'
 import type { RuntimeMobileSpeechCatalog } from '../speech/runtime-mobile-speech-catalog'
+import type { LazyMobileSpeechOwners } from '../speech/lazy-mobile-speech-owners'
 import type { RuntimeNativeChatDraftResolutions } from '../agent-session/launch/runtime-native-chat-draft-resolutions'
 import type { RuntimeSessionSearchSettingsController } from '../integrations/ai-vault/runtime-session-search-settings'
 import type { RuntimeSubscriptionRegistry } from '../client/runtime-subscription-registry'
@@ -92,22 +93,21 @@ export type RuntimeServiceCommandSurface = {
   cancelMobileDictation: RuntimeMobileDictationController['cancel']
   getAllBrowserDrivers: RuntimeBrowserDriverController['getAll']
   reclaimBrowserForDesktop: RuntimeBrowserDriverController['reclaimForDesktop']
-  notifyMessageArrived(handle: string, messageType?: string): void
+  notifyMessageArrived(handle: string, messageType?: string, escalationId?: string): void
   waitForMessage: RuntimeMessageWaiters['wait']
   notifyMessageWaiters: RuntimeMessageWaiters['notify']
   cancelMessageWaiters: RuntimeMessageWaiters['cancel']
 }
 
 type RuntimeServiceCommandOwners = {
-  aiVault: RuntimeAiVaultCommands
+  aiVault: Pick<RuntimeAiVaultCommands, keyof RuntimeAiVaultCommands>
   sessionSearchSettings: RuntimeSessionSearchSettingsController
   clientEvents: RuntimeClientEventBus
   nativeChatDraftResolutions: RuntimeNativeChatDraftResolutions
   subscriptions: RuntimeSubscriptionRegistry
   mobileNotifications: RuntimeMobileNotificationController
   accounts: RuntimeAccountController
-  mobileSpeech: RuntimeMobileSpeechCatalog
-  mobileDictation: RuntimeMobileDictationController
+  mobileSpeechOwners: LazyMobileSpeechOwners
   browserDrivers: RuntimeBrowserDriverController
   messageWaiters: RuntimeMessageWaiters
 }
@@ -123,8 +123,7 @@ export function installRuntimeServiceCommandSurface(
   const subscriptions = owners.subscriptions
   const notifications = owners.mobileNotifications
   const accounts = owners.accounts
-  const speech = owners.mobileSpeech
-  const dictation = owners.mobileDictation
+  const speechOwners = owners.mobileSpeechOwners
   const browsers = owners.browserDrivers
   const waiters = owners.messageWaiters
   Object.assign(target, {
@@ -202,18 +201,35 @@ export function installRuntimeServiceCommandSurface(
     restoreHostAccountLaunchEnv: accounts.restoreHostLaunchEnv.bind(accounts),
     getHostAgentLaunchEnv: accounts.hostLaunchEnvFor.bind(accounts),
     prepareHostAgentLaunch: accounts.prepareHostAgentLaunch.bind(accounts),
-    listMobileSpeechModels: speech.list.bind(speech),
-    downloadMobileSpeechModel: speech.download.bind(speech),
-    deleteMobileSpeechModel: speech.delete.bind(speech),
-    configureMobileDictation: speech.configure.bind(speech),
-    getOpenAiSpeechKeyStatus: speech.openAiKeyStatus.bind(speech),
-    setOpenAiSpeechKey: speech.setOpenAiKey.bind(speech),
-    clearOpenAiSpeechKey: speech.clearOpenAiKey.bind(speech),
-    startMobileDictation: dictation.start.bind(dictation),
-    feedMobileDictation: dictation.feed.bind(dictation),
+    listMobileSpeechModels: (params) =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.list(params)),
+    downloadMobileSpeechModel: (modelId) =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.download(modelId)),
+    deleteMobileSpeechModel: (modelId, locale) =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.delete(modelId, locale)),
+    configureMobileDictation: (params) =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.configure(params)),
+    getOpenAiSpeechKeyStatus: () =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.openAiKeyStatus()),
+    setOpenAiSpeechKey: (apiKey) =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.setOpenAiKey(apiKey)),
+    clearOpenAiSpeechKey: () =>
+      speechOwners.loadMobileSpeech().then((speech) => speech.clearOpenAiKey()),
+    startMobileDictation: (params) =>
+      speechOwners.loadMobileDictation().then((dictation) => dictation.start(params)),
+    feedMobileDictation: (params) => {
+      const dictation = speechOwners.getLoadedMobileDictation()
+      if (!dictation) {
+        throw new Error('dictation_stream_not_started')
+      }
+      return dictation.feed(params)
+    },
     finishMobileDictation: (params) =>
-      dictation.finish(params, accounts.getCommitMessageAgentEnvironment()),
-    cancelMobileDictation: dictation.cancel.bind(dictation),
+      speechOwners
+        .loadMobileDictation()
+        .then((dictation) => dictation.finish(params, accounts.getCommitMessageAgentEnvironment())),
+    cancelMobileDictation: (params) =>
+      speechOwners.loadMobileDictation().then((dictation) => dictation.cancel(params)),
     getAllBrowserDrivers: browsers.getAll.bind(browsers),
     reclaimBrowserForDesktop: browsers.reclaimForDesktop.bind(browsers),
     waitForMessage: waiters.wait.bind(waiters),

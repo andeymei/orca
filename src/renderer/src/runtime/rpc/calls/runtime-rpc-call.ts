@@ -20,6 +20,8 @@ type RuntimeRpcCallOptions = {
   reuseRecentCompatibilityFailure?: boolean
   skipCompatibilityCheck?: boolean
   signal?: AbortSignal
+  /** Stops waiting for compatibility without changing how the admitted RPC is transported. */
+  admissionSignal?: AbortSignal
   expectedEnvironmentPairingRevision?: number
   expectedEnvironmentRuntimeId?: string
   beforeSend?: () => void
@@ -28,6 +30,9 @@ type RuntimeRpcCallOptions = {
   background?: boolean
   /** The user asked for it: it may wake a WSL host Orca stopped idle. Defaults to a recent gesture. */
   wake?: boolean
+  /** A paired host keeps this orchestration write's receipt under this key, as local IPC does.
+   *  Not with `signal`: an abortable call carries none. */
+  orchestrationRequestId?: string
 }
 
 export async function callRuntimeRpc<TResult>(
@@ -45,7 +50,7 @@ export async function callRuntimeRpcResponse<TResult>(
   params?: unknown,
   options: RuntimeRpcCallOptions = {}
 ): Promise<RuntimeRpcSuccess<TResult>> {
-  if (options.signal?.aborted) {
+  if (options.signal?.aborted || options.admissionSignal?.aborted) {
     throw createRuntimeRpcAbortError()
   }
   const background = isBackgroundRuntimeCall(options.background, params)
@@ -70,10 +75,10 @@ export async function callRuntimeRpcResponse<TResult>(
             expectedEnvironmentPairingRevision,
             wake
           }),
-          options.signal
+          options.admissionSignal ?? options.signal
         )
       : null
-  if (options.signal?.aborted) {
+  if (options.signal?.aborted || options.admissionSignal?.aborted) {
     throw createRuntimeRpcAbortError()
   }
   const selectedParams = options.paramsForStatus
@@ -97,7 +102,10 @@ export async function callRuntimeRpcResponse<TResult>(
             options.expectedEnvironmentRuntimeId ??
             (options.paramsForStatus ? compatibilityStatus?.runtimeId : undefined),
           background,
-          wake
+          wake,
+          ...(options.orchestrationRequestId
+            ? { orchestrationRequestId: options.orchestrationRequestId }
+            : {})
         })
   const envelope = response as RuntimeRpcResponse<TResult>
   if (!envelope.ok) {

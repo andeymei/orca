@@ -12,6 +12,7 @@ const safeStorageMock = vi.hoisted(() => ({
 beforeEach(() => setSecretStore({ ...safeStorageMock, describeProtectionGap: () => null }))
 
 const files = new Map<string, Buffer>()
+const fileRevisions = new Map<string, number>()
 const rmMock = vi.fn()
 
 vi.mock('node:fs/promises', () => ({
@@ -21,6 +22,26 @@ vi.mock('node:fs/promises', () => ({
       throw new Error(`ENOENT: no such file or directory, open '${path}'`)
     }
     return contents
+  },
+  stat: async (path: string) => {
+    const contents = files.get(path)
+    if (!contents) {
+      const error = new Error(
+        `ENOENT: no such file or directory, stat '${path}'`
+      ) as NodeJS.ErrnoException
+      error.code = 'ENOENT'
+      throw error
+    }
+    // The store caches by stat signature, so a rewrite has to change it.
+    const revision = BigInt(fileRevisions.get(path) ?? 1)
+    return {
+      dev: 1n,
+      ino: revision,
+      size: BigInt(contents.length),
+      mtimeNs: revision,
+      ctimeNs: revision,
+      birthtimeNs: 1n
+    }
   },
   rm: rmMock
 }))
@@ -40,6 +61,7 @@ vi.mock('../credentials/credential-file-io', () => ({
   inCredentialFileOrder: async (_path: string, run: () => Promise<unknown>) => run(),
   stageCredentialFile: async (path: string, data: string | Buffer) => {
     files.set(path, Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8'))
+    fileRevisions.set(path, (fileRevisions.get(path) ?? 0) + 1)
     return true
   }
 }))
@@ -54,8 +76,10 @@ async function loadStore(): Promise<typeof CodeCompletionApiKeyStore> {
 describe('code completion api key store', () => {
   beforeEach(() => {
     files.clear()
+    fileRevisions.clear()
     rmMock.mockImplementation(async (path: string) => {
       files.delete(path)
+      fileRevisions.delete(path)
     })
     rmMock.mockClear()
     safeStorageMock.isEncryptionAvailable.mockReset()

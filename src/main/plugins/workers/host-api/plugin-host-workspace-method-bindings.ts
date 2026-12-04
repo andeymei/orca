@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import { PLUGIN_HOST_API } from '../../../../shared/plugins/workers/plugin-host-api'
 import { PLUGIN_TERMINAL_READ_MAX_LINES } from '../../../../shared/plugins/workers/plugin-host-api-workspace-methods'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
@@ -30,21 +31,32 @@ const api = PLUGIN_HOST_API
 const DEFAULT_READ_LINES = 200
 
 // The parts of each runtime answer a host method reads; anything else is dropped.
-const folderUpdateAnswer = z.object({
-  folderWorkspace: z.object({ name: z.string() }).nullable()
-})
-const worktreeSetAnswer = z.object({ worktree: z.object({ displayName: z.string() }) })
-const terminalCreateAnswer = z.object({ terminal: z.object({ handle: z.string() }) })
-const terminalReadAnswer = z.object({
-  terminal: z.object({
-    tail: z.array(z.string()),
-    truncated: z.boolean().optional(),
-    limited: z.boolean().optional()
+const folderUpdateAnswer = lazyZodSchema(() =>
+  z.object({
+    folderWorkspace: z.object({ name: z.string() }).nullable()
   })
-})
-const agentLaunchAnswer = z.object({
-  outcome: z.object({ kind: z.enum(['structured', 'terminal']), handle: z.string() })
-})
+)
+const worktreeSetAnswer = lazyZodSchema(() =>
+  z.object({ worktree: z.object({ displayName: z.string() }) })
+)
+const terminalCreateAnswer = lazyZodSchema(() =>
+  z.object({ terminal: z.object({ handle: z.string() }) })
+)
+const terminalReadAnswer = lazyZodSchema(() =>
+  z.object({
+    terminal: z.object({
+      tail: z.array(z.string()),
+      truncated: z.boolean().optional(),
+      limited: z.boolean().optional()
+    })
+  })
+)
+const agentLaunchAnswer = lazyZodSchema(() =>
+  z.object({
+    outcome: z.object({ kind: z.literal('terminal'), handle: z.string() }),
+    prompt: z.object({ outcome: z.string() }).optional()
+  })
+)
 
 function failureDetail(error: unknown): string {
   if (error instanceof PluginHostCallError) {
@@ -202,7 +214,7 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
       worktree: workspaceSelector(params.workspaceId),
       ...(params.title ? { title: params.title } : {}),
       ...(params.command ? { command: params.command } : {}),
-      // A mod works beside the person: never reveal or focus the new terminal.
+      // A mod works beside the person: the new terminal gets an inactive tab and never takes focus.
       presentation: 'background'
     }
     // A workspace on a paired server runs there: its terminal belongs to that server.
@@ -236,7 +248,7 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
   }),
   'agent.launch': bind(api['agent.launch'], async (params, ctx) => {
     const worktree = workspaceSelector(params.workspaceId)
-    const launchPrompt = launchPromptFor(params.agent, params.prompt)
+    const prompt = params.prompt?.trim() ? params.prompt : undefined
     const launch = {
       target: { kind: 'existing' as const, worktree },
       agent: params.agent,
@@ -244,52 +256,48 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
       surface: 'terminal' as const,
       // A mod works beside the person: never take their focus.
       presentation: 'background' as const,
-      launchSource: 'plugin' as const,
-      // The prompt rides the launch, so the agent has it as its first message wherever the
-      // workspace runs — on this machine or on the server that holds it.
-      ...(launchPrompt ? { prompt: launchPrompt } : {})
+      launchSource: 'plugin' as const
     }
     // A workspace on a paired server runs there: the agent belongs to that server, in that
     // server's own workspace.
     const owner = await workspaceOwner(ctx, params.workspaceId)
-    const answer =
-      owner === null
-        ? await effect(ctx, 'agent.launch', launch)
-        : await pairedEffect(ctx, owner, 'agent.launch', launch)
-    const terminalId = agentLaunchAnswer.parse(answer).outcome.handle
+    if (owner !== null) {
+      return launchOnPairedServer(ctx, owner, launch, prompt)
+    }
+    const published = Promise.withResolvers<unknown>()
+    const launched = effect(
+      ctx,
+      'agent.launch',
+      {
+        ...launch,
+        // The prompt rides the launch, so the runtime hands it to the agent as it starts, with
+        // the proof a Windows host needs.
+        ...(prompt ? { prompt: { text: prompt, delivery: 'submit' as const } } : {})
+      },
+      published.resolve
+    )
+    // The prompt can outlive the host call while the agent's composer opens.
+    const { handle: terminalId } = agentLaunchAnswer.parse(
+      await Promise.race([published.promise, launched])
+    ).outcome
     // A plugin that lost approval, or a worker that cancelled, while the call ran gains no close
     // rights from it.
     ctx.scope.assertActive()
     if (!ctx.scope.signal?.aborted) {
       recordPluginOpenedTerminal(ctx.pluginId, terminalId)
     }
-    if (launchPrompt) {
-      logPromptFate(ctx, promptFateOf(answer), terminalId)
-    }
-    if (params.prompt !== undefined && !launchPrompt) {
-      // The agent takes its prompt only after it starts: hand it to the running agent's composer.
-      // Delivery waits for the agent's composer (up to a minute), longer than a host call may take.
-      const deliver = {
-        target: { kind: 'existing' as const, worktree },
-        agent: params.agent,
-        reuseTerminal: { handle: terminalId },
-        prompt: { text: params.prompt, delivery: 'submit' as const },
-        presentation: 'background' as const,
-        launchSource: 'plugin' as const
-      }
-      void (
-        owner === null
-          ? effect(ctx, 'agent.launch', deliver)
-          : pairedEffect(ctx, owner, 'agent.launch', deliver)
-      )
-        .then((delivered: unknown) => {
-          logPromptFate(ctx, promptFateOf(delivered), terminalId)
-        })
-        .catch((error: unknown) => {
+    if (prompt) {
+      void launched.then(
+        (answer: unknown) => {
+          logPromptFate(ctx, promptFateOf(answer), terminalId)
+        },
+        (error: unknown) => {
+          logPromptFate(ctx, 'not-reached', terminalId)
           ctx.scope.log?.(
             `agent.launch: the prompt did not reach ${terminalId}: ${failureDetail(error)}`
           )
-        })
+        }
+      )
     }
     return { terminalId }
   }),
@@ -307,3 +315,58 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
     return { ran: true as const }
   })
 } satisfies Record<string, BoundPluginHostMethod>
+
+/**
+ * A launch on the server that owns the workspace.
+ *
+ * The paired server answers only when its launch is done, so the prompt rides the launch
+ * command when the agent takes it there; an agent that takes its prompt only after it starts
+ * gets a second call, which the plugin does not wait for.
+ */
+async function launchOnPairedServer(
+  ctx: PluginHostMethodContext,
+  owner: { environmentId: string; pairedHosts: PluginPairedHosts },
+  launch: {
+    target: { kind: 'existing'; worktree: string }
+    agent: string
+    surface: 'terminal'
+    presentation: 'background'
+    launchSource: 'plugin'
+  },
+  prompt: string | undefined
+): Promise<{ terminalId: string }> {
+  const launchPrompt = launchPromptFor(launch.agent, prompt)
+  const answer = await pairedEffect(ctx, owner, 'agent.launch', {
+    ...launch,
+    ...(launchPrompt ? { prompt: launchPrompt } : {})
+  })
+  const terminalId = agentLaunchAnswer.parse(answer).outcome.handle
+  // A plugin that lost approval, or a worker that cancelled, while the call ran gains no close
+  // rights from it.
+  ctx.scope.assertActive()
+  if (!ctx.scope.signal?.aborted) {
+    recordPluginOpenedTerminal(ctx.pluginId, terminalId)
+  }
+  if (!prompt) {
+    return { terminalId }
+  }
+  if (launchPrompt) {
+    logPromptFate(ctx, promptFateOf(answer), terminalId)
+    return { terminalId }
+  }
+  // The agent takes its prompt only after it starts: hand it to the running agent's composer.
+  void pairedEffect(ctx, owner, 'agent.launch', {
+    ...launch,
+    reuseTerminal: { handle: terminalId },
+    prompt: { text: prompt, delivery: 'submit' as const }
+  })
+    .then((delivered: unknown) => {
+      logPromptFate(ctx, promptFateOf(delivered), terminalId)
+    })
+    .catch((error: unknown) => {
+      ctx.scope.log?.(
+        `agent.launch: the prompt did not reach ${terminalId}: ${failureDetail(error)}`
+      )
+    })
+  return { terminalId }
+}

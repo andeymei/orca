@@ -245,6 +245,7 @@ it('keeps cursor and gutter copy on the current file owner after migration', asy
         <MonacoGutterContextMenu
           open
           onOpenChange={vi.fn()}
+          onRestoreFocus={() => {}}
           point={{ x: 0, y: 0 }}
           line={line}
           selection={snapshot}

@@ -12,6 +12,7 @@ import {
 import { runtimePathsEqual, type ResolvedWorktree } from './runtime-worktree-path-identity'
 import { pathMatchesAtSameRealPath } from '../../../workspaces/catalog/project-realpath-identity'
 import type { Repo } from '../../../../shared/repository/repo-types'
+import { storedNameMatcher } from '../../../../shared/text/typed-name-normalization'
 
 /** The error a selector naming no workspace throws; callers match it to tell absence from failure. */
 export const WORKSPACE_SELECTOR_NOT_FOUND = 'selector_not_found'
@@ -125,7 +126,8 @@ export function matchFolderWorkspaceRows(
     return folders.filter((folder) => runtimePathsEqual(folder.folderPath, selector.slice(5)))
   }
   if (selector.startsWith('name:')) {
-    return folders.filter((folder) => folder.name === selector.slice(5))
+    const matchesName = storedNameMatcher(selector.slice(5))
+    return folders.filter((folder) => matchesName(folder.name))
   }
   return []
 }

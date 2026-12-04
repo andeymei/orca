@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { claudeTookHookAnswer, readClaudeToolRecord } from './claude-tool-result-close'
 
 let dir: string | null = null
@@ -33,4 +33,21 @@ it("takes an allowed call whose command then failed as Orca's allow, from Claude
   expect(claudeTookHookAnswer(record!, 'allow', 'use a script file')).toBe(true)
   expect(claudeTookHookAnswer(record!, 'deny', 'use a script file')).toBe(false)
   expect(await readClaudeToolRecord(transcript, 'toolu_other')).toBeNull()
+})
+
+const denied = (text: string) => ({ hookDecision: null, result: { isError: true, text } })
+
+describe('claudeTookHookAnswer', () => {
+  it("credits Orca's deny when the result is its bare message", () => {
+    expect(claudeTookHookAnswer(denied('not needed'), 'deny', 'not needed')).toBe(true)
+  })
+
+  it("credits Orca's deny when Code Mode prefixes its message, and only that message", () => {
+    expect(
+      claudeTookHookAnswer(denied('Permission denied for Bash: not needed'), 'deny', 'not needed')
+    ).toBe(true)
+    expect(
+      claudeTookHookAnswer(denied('Permission denied for Bash: use another'), 'deny', 'not needed')
+    ).toBe(false)
+  })
 })

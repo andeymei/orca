@@ -121,9 +121,8 @@ function DialogDisclosure({
       }}
     >
       <CollapsibleTrigger aria-controls={contentId} variant={triggerVariant}>
-        {status ? null : chevronIcon}
         {label}
-        {status ? chevronIcon : null}
+        {chevronIcon}
       </CollapsibleTrigger>
       <CollapsibleContent
         id={contentId}

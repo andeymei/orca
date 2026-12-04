@@ -6,10 +6,12 @@ import type {
   AgentLaunchTarget,
   AgentLaunchModeReceipt
 } from '../../../../../shared/agent-launch/contracts/agent-launch-intent'
+import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { assertTerminalLaunchAdmissible } from '../../../../agent-launch/agent-launch-surface-factories'
 import type { AgentLaunchParams } from '../../../../../shared/rpc-contract/agent-launch/agent-launch-params'
 import { resolveAgentLaunchModeOnHost } from '../../../../agent-launch/agent-launch-mode'
+import { assertTuiAgentLaunchEnabled } from '../../../../agent-launch/disabled-agent-launch-refusal'
 
 import type { EarlyAgentLaunchTab } from './agent-launch-tab-publication'
 
@@ -72,10 +74,13 @@ async function agentLaunchIntent(
 export const REUSED_TERMINAL_AGENT_READY_TIMEOUT_MS = 30_000
 const REUSED_TERMINAL_AGENT_POLL_MS = 500
 
-/** What the reuse check reads: the terminal's workspace, and whether its agent is running. */
+/** What the reuse check reads: the terminal's workspace, whether its agent runs, and whether Orca's
+ *  own launch of that agent is still starting. */
 export type ReusedTerminalRuntime = {
   showTerminal(handle: string): Promise<{ worktreeId: string }>
   isTerminalRunningAgent(handle: string): Promise<boolean>
+  /** Orca's launch of `agent` in this terminal is still starting; absent when the runtime cannot say. */
+  isTerminalLaunchStarting?(handle: string, agent: TuiAgent): boolean
 }
 
 /** The clock the readiness wait reads, so a test can run it without waiting. */
@@ -130,9 +135,18 @@ export async function validateReusedTerminal(
   if (terminal.worktreeId !== intent.target.worktree) {
     throw new Error('agent_launch_terminal_worktree_mismatch')
   }
-  if (!(await waitForReusedTerminalAgent(intent.reuseTerminal.handle, runtime, signal, clock))) {
-    throw new Error('agent_launch_terminal_not_running_agent')
+  const { handle } = intent.reuseTerminal
+  // Orca's own launch of this agent is still starting: the reuse is legitimate, and the prompt
+  // delivery waits for the agent's composer.
+  if (runtime.isTerminalLaunchStarting?.(handle, intent.agent)) {
+    return
   }
+  // An agent already runs in this terminal, or is still coming up: wait for it, bounded by the
+  // caller's patience.
+  if (await waitForReusedTerminalAgent(handle, runtime, signal, clock)) {
+    return
+  }
+  throw new Error('agent_launch_terminal_not_running_agent')
 }
 
 /** Resolve and validate before creation so a throw proves failed rather than unknown in the ledger. */
@@ -147,6 +161,13 @@ export async function resolveUnlaunchedIntent(
     signal?: AbortSignal
   } = {}
 ): Promise<{ intent: ResolvedAgentLaunchIntent; decidedMode: AgentLaunchModeReceipt }> {
+  // Before any workspace exists; a reused terminal already runs its agent, so only new launches refuse.
+  if (!params.reuseTerminal) {
+    assertTuiAgentLaunchEnabled(
+      params.agent,
+      runtime.requireStore().getSettings().disabledTuiAgents
+    )
+  }
   const intent = await agentLaunchIntent(params, runtime, early?.paneKey)
   await validateReusedTerminal(intent, runtime, modeOptions.signal)
   const preflight = decideAgentLaunchIntentMode({ intent, runtime, ...modeOptions })
@@ -155,7 +176,7 @@ export async function resolveUnlaunchedIntent(
       ? await resolveAgentLaunchModeOnHost(
           runtime,
           preflight,
-          intent.target.worktree,
+          { worktreeId: intent.target.worktree },
           intent.agent,
           undefined,
           {

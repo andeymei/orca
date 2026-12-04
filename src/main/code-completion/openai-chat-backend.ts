@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { NesRequest } from '../../shared/code-completion/code-completion-types'
 import {
   completionTokenCount,
@@ -17,16 +18,20 @@ import { completionEndpointUrl } from './completion-http'
 
 const OPENAI_CHAT_PATH = '/chat/completions'
 
-const openAiChatDelta = z.object({
-  choices: z.array(z.object({ delta: z.object({ content: z.string() }) })).min(1)
-})
+const openAiChatDelta = lazyZodSchema(() =>
+  z.object({
+    choices: z.array(z.object({ delta: z.object({ content: z.string() }) })).min(1)
+  })
+)
 
-const usageCounts = z.record(z.string(), z.unknown())
+const usageCounts = lazyZodSchema(() => z.record(z.string(), z.unknown()))
 
 // Why a record: a null detail is legal, and one of them must not discard the others.
-const openAiChatUsage = z.object({
-  usage: usageCounts.nullable().optional()
-})
+const openAiChatUsage = lazyZodSchema(() =>
+  z.object({
+    usage: usageCounts.nullable().optional()
+  })
+)
 
 export function createOpenAiChatBackend(
   config: NesBackendConfig,

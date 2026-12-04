@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { salvagingArray } from '../validation/zod-salvage'
 
 export const NES_MAX_EDITS = 5
@@ -7,26 +8,33 @@ export const NES_MAX_EDITS_PER_FILE = 2
 /** The label an import edit carries; the backend puts such an edit on the file's first line. */
 export const NES_IMPORT_LABEL_PREFIX = 'import: '
 
-export const NesEditKind = z.enum(['insert', 'replace', 'delete'])
+// The kinds a plan edit can have; the schema and the reader that normalizes an answer share them.
+const NES_EDIT_KIND_VALUES = ['insert', 'replace', 'delete'] as const
 
-export const NesEditRange = z.object({
-  startLine: z.number().int().positive(),
-  startColumn: z.number().int().positive(),
-  endLine: z.number().int().positive(),
-  endColumn: z.number().int().positive()
-})
+export const NesEditKind = lazyZodSchema(() => z.enum(NES_EDIT_KIND_VALUES))
 
-export const NesEdit = z.object({
-  id: z.string().min(1),
-  path: z.string().min(1),
-  kind: NesEditKind,
-  range: NesEditRange,
-  originalText: z.string(),
-  text: z.string(),
-  label: z.string()
-})
+export const NesEditRange = lazyZodSchema(() =>
+  z.object({
+    startLine: z.number().int().positive(),
+    startColumn: z.number().int().positive(),
+    endLine: z.number().int().positive(),
+    endColumn: z.number().int().positive()
+  })
+)
 
-const NesUnvalidatedPlan = z.object({ edits: z.array(z.unknown()) })
+export const NesEdit = lazyZodSchema(() =>
+  z.object({
+    id: z.string().min(1),
+    path: z.string().min(1),
+    kind: NesEditKind,
+    range: NesEditRange,
+    originalText: z.string(),
+    text: z.string(),
+    label: z.string()
+  })
+)
+
+const NesUnvalidatedPlan = lazyZodSchema(() => z.object({ edits: z.array(z.unknown()) }))
 
 // Why: the plan caps its edit count, so a longer answer keeps its first edits instead of failing whole.
 function capNesEditCount(raw: unknown): unknown {
@@ -65,7 +73,7 @@ function normalizeNesEdit(raw: unknown): unknown {
   return edit
 }
 
-const NES_EDIT_KINDS: readonly string[] = NesEditKind.options
+const NES_EDIT_KINDS: readonly string[] = NES_EDIT_KIND_VALUES
 
 function normalizeNesEditPlan(raw: unknown): unknown {
   if (!z.util.isPlainObject(raw)) {
@@ -79,9 +87,11 @@ function normalizeNesEditPlan(raw: unknown): unknown {
 }
 
 // Why: one broken edit drops itself, so the edits the model got right still reach the user.
-export const NesEditPlan = z.object({
-  edits: salvagingArray(NesEdit).check(z.maxLength(NES_MAX_EDITS))
-})
+export const NesEditPlan = lazyZodSchema(() =>
+  z.object({
+    edits: salvagingArray(NesEdit).check(z.maxLength(NES_MAX_EDITS))
+  })
+)
 
 export type NesEditKind = z.infer<typeof NesEditKind>
 export type NesEditRange = z.infer<typeof NesEditRange>

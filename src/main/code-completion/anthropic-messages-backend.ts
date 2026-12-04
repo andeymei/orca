@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { NesRequest } from '../../shared/code-completion/code-completion-types'
 import {
   completionTokenCount,
@@ -21,22 +22,28 @@ import {
 const ANTHROPIC_MESSAGES_PATH = '/v1/messages'
 const ANTHROPIC_VERSION = '2023-06-01'
 
-const anthropicTextDelta = z.object({
-  type: z.literal('content_block_delta'),
-  delta: z.object({ text: z.string() })
-})
+const anthropicTextDelta = lazyZodSchema(() =>
+  z.object({
+    type: z.literal('content_block_delta'),
+    delta: z.object({ text: z.string() })
+  })
+)
 
-const anthropicThinkingDelta = z.object({
-  type: z.literal('content_block_delta'),
-  delta: z.object({ thinking: z.string() })
-})
+const anthropicThinkingDelta = lazyZodSchema(() =>
+  z.object({
+    type: z.literal('content_block_delta'),
+    delta: z.object({ thinking: z.string() })
+  })
+)
 
 // Why a record: a null count is legal, and one of them must not discard the others.
-const anthropicUsageEvent = z.object({
-  type: z.string(),
-  message: z.object({ usage: z.record(z.string(), z.unknown()) }).optional(),
-  usage: z.record(z.string(), z.unknown()).optional()
-})
+const anthropicUsageEvent = lazyZodSchema(() =>
+  z.object({
+    type: z.string(),
+    message: z.object({ usage: z.record(z.string(), z.unknown()) }).optional(),
+    usage: z.record(z.string(), z.unknown()).optional()
+  })
+)
 
 /**
  * The endpoints that refuse the thinking control. A model that reasons first answers a suggestion

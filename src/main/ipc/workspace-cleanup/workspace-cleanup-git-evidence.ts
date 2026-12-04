@@ -1,4 +1,5 @@
 import { getStatus } from '../../git/source-control/status/status-read'
+import { withRepositoryGitCause } from '../../git/repository-git-cause'
 import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
 import type { GitStatusResult } from '../../../shared/git/status/git-status-types'
 import type { Repo } from '../../../shared/repository/repo-types'
@@ -36,9 +37,17 @@ export type WorkspaceCleanupGitEvidence = {
   upstreamAhead: number | null
   upstreamBehind: number | null
   checkedAt: number | null
+  dirtyFileCount?: number | null
   merge?: WorkspaceCleanupMergeEvidence
   atRiskLocalFiles: WorktreeAtRiskLocalFiles | null
   blockers: WorkspaceCleanupBlocker[]
+}
+
+/** Unique changed paths; null when the status read was capped, since the total is then unknown. */
+export function countWorkspaceCleanupDirtyFiles(
+  status: Pick<GitStatusResult, 'entries' | 'didHitLimit'>
+): number | null {
+  return status.didHitLimit ? null : new Set(status.entries.map((entry) => entry.path)).size
 }
 
 export function createEmptyWorkspaceCleanupGitEvidence(): WorkspaceCleanupGitEvidence {
@@ -52,7 +61,19 @@ export function createEmptyWorkspaceCleanupGitEvidence(): WorkspaceCleanupGitEvi
   }
 }
 
-export async function readWorkspaceCleanupGitEvidence(
+export function readWorkspaceCleanupGitEvidence(
+  ...args: Parameters<typeof readGitEvidence>
+): Promise<WorkspaceCleanupGitEvidence> {
+  // The runner's outer cause wins, so this names only dialog and RPC scans.
+  return withRepositoryGitCause(
+    args[0].path,
+    {},
+    { family: 'cleanup', reason: 'cleanup-scan', cache: 'uncached' },
+    () => readGitEvidence(...args)
+  )
+}
+
+async function readGitEvidence(
   worktree: Worktree,
   repo: Repo,
   repoRoute: WorkspaceCleanupGitRoute,
@@ -149,6 +170,7 @@ export async function readWorkspaceCleanupGitEvidence(
     upstreamAhead,
     upstreamBehind,
     checkedAt,
+    dirtyFileCount: countWorkspaceCleanupDirtyFiles(status),
     ...(merge ? { merge } : {}),
     atRiskLocalFiles,
     blockers: uniqueWorkspaceCleanupGitBlockers(blockers)

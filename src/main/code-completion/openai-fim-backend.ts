@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { NesRequest } from '../../shared/code-completion/code-completion-types'
 import {
   emptyCompletionUsage,
@@ -14,9 +15,11 @@ import { completionEndpointUrl } from './completion-http'
 
 const OPENAI_COMPLETIONS_PATH = '/completions'
 
-const openAiCompletionText = z.object({
-  choices: z.array(z.object({ text: z.string() })).min(1)
-})
+const openAiCompletionText = lazyZodSchema(() =>
+  z.object({
+    choices: z.array(z.object({ text: z.string() })).min(1)
+  })
+)
 
 export function createOpenAiFimBackend(
   config: NesBackendConfig,

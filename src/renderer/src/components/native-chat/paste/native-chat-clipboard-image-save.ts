@@ -1,4 +1,3 @@
-import { stageNativeChatPendingImage } from '../drafts/native-chat-draft-attachment-staging'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { translate } from '@/i18n/i18n'
 import { basename } from '@/lib/path'
@@ -9,12 +8,17 @@ import {
   nativeChatLocalAttachmentUnsupportedNotice
 } from '../attachments/intake/native-chat-attachment-notices'
 import { prepareNativeChatSessionAttachmentUpload } from '../attachments/uploads/native-chat-session-attachment-upload'
+import { nativeChatAttachmentLandingTargetFor } from '../attachments/uploads/native-chat-attachment-landing-target'
 import type { NativeChatAttachmentOwner } from '../attachments/uploads/native-chat-attachment-owner'
 import type { NativeChatAttachmentLandingTarget } from '../attachments/uploads/native-chat-attachment-landing-target'
 
 type ClipboardImageOwner =
   | Extract<NativeChatAttachmentOwner, { kind: 'local' | 'runtime-session' }>
   | { kind: 'remote'; clipboardImageEnvironmentId: string }
+
+export function nativeChatImagePasteFailedNotice(): string {
+  return translate('components.native-chat.composer.imagePasteFailed', 'Image paste failed.')
+}
 
 /** Owners whose attachment path is a file this client can write right now. */
 export function ownerAcceptsClipboardImage(
@@ -117,8 +121,10 @@ export async function saveNativeChatClipboardImage(
     report.setNotice(nativeChatLocalAttachmentUnsupportedNotice(), 'failed')
     return { status: 'failed' }
   }
+  // The workspace copy only serves the host that owns the workspace, so it needs an owner there.
+  const landing = nativeChatAttachmentLandingTargetFor(owner, landingTarget ?? null)
   try {
-    const target = await clipboardImageSaveArgs(owner, Boolean(landingTarget))
+    const target = await clipboardImageSaveArgs(owner, landing !== null)
     if (!target.ok) {
       report.setNotice(target.notice, target.cause)
       return { status: 'failed' }
@@ -132,8 +138,8 @@ export async function saveNativeChatClipboardImage(
     if (!tempPath) {
       return { status: 'empty' }
     }
-    return landingTarget
-      ? await landClipboardImage(tempPath, landingTarget, report)
+    return landing
+      ? await landClipboardImage(tempPath, landing, report)
       : { status: 'saved', tempPath }
   } catch (error) {
     // Report failed saves; silent SSH disconnects would look like a broken paste.
@@ -144,17 +150,16 @@ export async function saveNativeChatClipboardImage(
         }
       },
       error,
-      translate('components.native-chat.composer.imagePasteFailed', 'Image paste failed.')
+      nativeChatImagePasteFailedNotice()
     )
     return { status: 'failed' }
   }
 }
 
 /** With accompanying text, quietly omit image upload on unsupported servers while preserving the text paste. */
-export async function saveNativeChatPastedClipboardImage(
+export function saveNativeChatPastedClipboardImage(
   owner: NativeChatAttachmentOwner,
   paste: {
-    pendingId: string | null
     besideText: boolean
     canNotify: () => boolean
     setNotice: (notice: string, errorText?: string) => void
@@ -163,7 +168,7 @@ export async function saveNativeChatPastedClipboardImage(
   },
   landingTarget?: NativeChatAttachmentLandingTarget | null
 ): ReturnType<typeof saveNativeChatClipboardImage> {
-  const saved = await saveNativeChatClipboardImage(
+  return saveNativeChatClipboardImage(
     owner,
     {
       ready: paste.ready,
@@ -181,10 +186,4 @@ export async function saveNativeChatPastedClipboardImage(
     },
     landingTarget
   )
-  return saved.status === 'saved' &&
-    owner.kind === 'local' &&
-    owner.stagingScope &&
-    !stageNativeChatPendingImage(owner.stagingScope, paste.pendingId, saved.tempPath)
-    ? { status: 'empty' }
-    : saved
 }

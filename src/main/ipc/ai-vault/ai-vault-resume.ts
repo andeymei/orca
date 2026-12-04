@@ -1,6 +1,7 @@
 import { AiVaultPrepareSessionResumeParams } from '../../../shared/rpc-contract/ai-vault/ai-vault-params'
 import { prepareStructuredChatCliFork } from '../../ai-vault/structured-sessions/structured-chat-cli-fork'
 import { ipcMain } from 'electron'
+import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import type {
   AiVaultPrepareSessionResumeRequest,
   AiVaultPrepareSessionResumeResult,
@@ -38,13 +39,19 @@ export type AiVaultResumeHandlerOptions = {
   listRuntimeRunningAgents?: (environmentId: string) => Promise<ClaudeBackgroundAgent[] | null>
 }
 
-export function registerAiVaultResumeHandler(options: AiVaultResumeHandlerOptions): void {
-  ipcMain.handle(
-    'aiVault:prepareSessionResume',
-    (_event, args: AiVaultPrepareSessionResumeRequest) => prepareAiVaultSessionResume(args, options)
+export function registerAiVaultResumeHandler(
+  options: AiVaultResumeHandlerOptions,
+  ipc: IpcHandleRegistrar = ipcMain
+): void {
+  ipc.handle('aiVault:prepareSessionResume', (_event, args: AiVaultPrepareSessionResumeRequest) =>
+    prepareAiVaultSessionResume(args, options)
+  )
+  ipc.handle('aiVault:prepareSessionHandoff', (_event, args: AiVaultSessionHandoffArgs) =>
+    prepareAiVaultSessionHandoff(args)
   )
   // The picker needs to know which conversations already run: a running one is opened where it
   // runs, because resuming it makes the CLI copy the conversation into a second session.
+  // The lazy group does not own this channel, so it is registered on the main process directly.
   ipcMain.handle(
     'aiVault:listRunningAgents',
     async (
@@ -62,9 +69,6 @@ export function registerAiVaultResumeHandler(options: AiVaultResumeHandlerOption
         return null
       }
     }
-  )
-  ipcMain.handle('aiVault:prepareSessionHandoff', (_event, args: AiVaultSessionHandoffArgs) =>
-    prepareAiVaultSessionHandoff(args)
   )
 }
 

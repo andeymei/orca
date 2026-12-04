@@ -1,7 +1,6 @@
 import { NativeChatSetupButton } from '../../host-access/NativeChatSetupButton'
 import { NativeChatTranscriptSignInNotice } from '../../host-access/NativeChatSignInRow'
 import { NativeChatUserBubble } from './NativeChatUserBubble'
-import { NativeChatTextAttachments } from '../../media/text/NativeChatTextAttachments'
 import { Goal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
@@ -12,13 +11,12 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { NativeChatDeliveryNotice } from './NativeChatMessageRow'
 import { NativeChatRewindAction } from '../actions/NativeChatRewindAction'
 import type { NativeChatRewindSurface } from '../actions/use-native-chat-rewind-host'
-import { NativeChatMarkdown } from '../../markdown/NativeChatMarkdown'
-import { NativeChatUserMessageFold } from './NativeChatUserMessageFold'
-import { NativeChatCodeBlock } from '../../markdown/code/NativeChatCodeBlock'
+import { NativeChatUserMessageBody } from './NativeChatUserMessageBody'
 import { NativeChatCopyButton } from '../actions/NativeChatCopyButton'
 import { NativeChatMessageTimestamp } from './NativeChatMessageTimestamp'
 import { useFoldedIntoBotRequest } from '../../bot-request-folded-mail'
 import { NativeChatAgentMessageCard } from './NativeChatAgentMessageCard'
+import { NativeChatAgentMessageSenders } from '../agent-senders/NativeChatAgentMessageSenders'
 import { NativeChatConnectorAskerTag } from '../../NativeChatConnectorAskerTag'
 import { NativeChatTypedByTag } from '../../NativeChatTypedByTag'
 import {
@@ -34,7 +32,7 @@ import type { deriveNativeChatRowContent } from '../../../../../../shared/native
 const USER_META_REVEAL =
   'transition-opacity can-hover:pointer-events-none can-hover:opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 [.group:has(:focus-visible)_&]:pointer-events-auto [.group:has(:focus-visible)_&]:opacity-100'
 
-/** Sending replaces the timestamp without changing row height; image-only prompts offer no text copy. */
+/** Copy, time and rewind reveal on hover; a send still in flight keeps no rewind. Image-only prompts offer no text copy. */
 function UserMessageMeta({
   markdown,
   timestamp,
@@ -46,26 +44,17 @@ function UserMessageMeta({
   sending: boolean
   rewind?: { itemId: string; surface: NativeChatRewindSurface }
 }): React.JSX.Element | null {
-  const t = useTranslate()
-  if (!markdown && timestamp === null && !sending && !rewind) {
+  if (!markdown && timestamp === null && !rewind) {
     return null
   }
   return (
     <div
-      // Hover-only once sent, so find skips it; "Sending…" stays on screen and stays findable.
-      data-native-chat-find-skip={sending ? undefined : true}
-      className={cn('flex select-none items-center gap-1', !sending && USER_META_REVEAL)}
+      // Hover-only, so find skips it.
+      data-native-chat-find-skip
+      className={cn('flex select-none items-center gap-1', USER_META_REVEAL)}
     >
-      {markdown ? (
-        <NativeChatCopyButton text={markdown} className={sending ? USER_META_REVEAL : undefined} />
-      ) : null}
-      {sending ? (
-        <span className="text-xs whitespace-nowrap text-chat-foreground-faint">
-          {t('components.native-chat.messageSending', 'Sending…')}
-        </span>
-      ) : (
-        <NativeChatMessageTimestamp timestamp={timestamp} focusable />
-      )}
+      {markdown ? <NativeChatCopyButton text={markdown} /> : null}
+      <NativeChatMessageTimestamp timestamp={timestamp} focusable />
       {rewind && !sending ? (
         <NativeChatRewindAction itemId={rewind.itemId} rewind={rewind.surface} />
       ) : null}
@@ -116,8 +105,18 @@ export function NativeChatUserMessageRow({
       className={cn('group relative flex flex-col gap-0.5', from ? 'items-start' : 'items-end')}
     >
       {!from && message.asker ? <NativeChatConnectorAskerTag asker={message.asker} /> : null}
-      {!from && !message.asker && (message.typedByOther || slackPost?.state === 'posted') ? (
-        <div className="flex min-w-0 max-w-full justify-end gap-1.5">
+      {!from &&
+      !message.asker &&
+      (message.itemOwner || message.typedByOther || slackPost?.state === 'posted') ? (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+          {message.itemOwner ? (
+            <NativeChatAgentMessageSenders
+              itemOwner={message.itemOwner}
+              chatWorktreeId={runtimeContext?.worktreeId ?? null}
+              target={runtimeContext?.target}
+              queued
+            />
+          ) : null}
           {message.typedByOther ? <NativeChatTypedByTag typist={message.typedByOther} /> : null}
           {slackPost?.state === 'posted' ? (
             <NativeChatSlackMirrorTag nameless={message.typedByOther !== undefined} />
@@ -136,7 +135,7 @@ export function NativeChatUserMessageRow({
           onRefolded={onRefolded}
         />
       ) : (
-        <NativeChatUserBubble>
+        <NativeChatUserBubble className="select-text">
           {markdown ? (
             <>
               <NativeChatImageAttachments
@@ -144,29 +143,14 @@ export function NativeChatUserMessageRow({
                 runtimeContext={runtimeContext}
                 enablePreview={runtimeContext !== undefined}
               />
-              <NativeChatUserMessageFold
+              <NativeChatUserMessageBody
                 messageId={message.id}
                 markdown={markdown}
+                drawnMarkdown={drawn}
+                structuredAttachments={structuredAttachments}
+                runtimeContext={runtimeContext}
                 onRefolded={onRefolded}
-                // List numbers hang into the bubble's padding; clipping at the text edge cut them off.
-                className="-mx-3.5 px-3.5"
-              >
-                <NativeChatTextAttachments
-                  content={drawn ?? markdown}
-                  structured={structuredAttachments}
-                  runtimeContext={runtimeContext}
-                  renderText={(text) => (
-                    <NativeChatMarkdown
-                      rowKey={message.id}
-                      content={text}
-                      variant="document"
-                      slackMentions={drawn !== undefined}
-                      className="text-sm"
-                      renderCodeBlock={NativeChatCodeBlock}
-                    />
-                  )}
-                />
-              </NativeChatUserMessageFold>
+              />
             </>
           ) : (
             <NativeChatImageAttachments
@@ -242,7 +226,7 @@ function NativeChatDeliveryLine({
   const t = useTranslate()
   return (
     <div className="flex max-w-[85%] flex-wrap items-center gap-2 text-2xs text-destructive/80">
-      <span className="min-w-0 break-words">{notice.text}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
       <NativeChatSetupButton failureKind={notice.failureKind} rowId={rowId} />
       {notice.onSend ? (
         <Button type="button" variant="ghost" size="xs" onClick={notice.onSend}>

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
-import { isAiVaultDatabaseAgent } from '../../../../../../shared/ai-vault/contracts/ai-vault-session-handoff'
+import { isAiVaultDatabaseSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-session-handoff'
 import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
 import type { AgentSessionContinuationRequest } from '../../../../../../shared/agent-session/conversation-context/agent-session-continuation'
@@ -65,7 +65,7 @@ export function useAiVaultSessionContinuationActions({
       const target = { session, targetWorktreeId: targetId.worktreeId, targetWorkspacePath }
       const attempt = {}
       continuationAttempt.current = attempt
-      if (!isAiVaultDatabaseAgent(session.agent)) {
+      if (!isAiVaultDatabaseSession(session)) {
         setContinuation({ request: prepareAiVaultSessionContinuation(target) })
         return
       }

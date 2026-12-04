@@ -1,16 +1,29 @@
 import React from 'react'
+import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
+import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
 import { WorkspaceSetupSection } from '../setup/WorkspaceSetupSection'
 import { selectWorkspaceSetupCopy } from '../setup/workspace-setup-section-model'
 import {
   getComposerWorkspaceSetupLabels,
   getComposerSetupStartupLabel
 } from '../setup/workspace-setup-composer-copy'
-import SparseCheckoutPresetSelect from '@/components/sparse/SparseCheckoutPresetSelect'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
-import { ComposerParentWorktreePicker } from '../branch-selection/ComposerParentWorktreePicker'
 import { ComposerTaskNoteField } from '../ComposerTaskNoteField'
 import type { NewWorkspaceComposerCardProps } from './new-workspace-composer-card-props'
+
+const LazySparseCheckoutPresetSelect = lazyWithRetry(
+  () => import('@/components/sparse/SparseCheckoutPresetSelect'),
+  { reloadKey: 'sparse-checkout-preset-select' }
+)
+
+const LazyComposerParentWorktreePicker = lazyWithRetry(
+  () =>
+    import('../branch-selection/ComposerParentWorktreePicker').then((module) => ({
+      default: module.ComposerParentWorktreePicker
+    })),
+  { reloadKey: 'composer-parent-worktree-picker' }
+)
 
 type NewWorkspaceComposerAdvancedSectionProps = Pick<
   NewWorkspaceComposerCardProps,
@@ -96,6 +109,7 @@ export function NewWorkspaceComposerAdvancedSection({
   canUseSparseCheckout
 }: NewWorkspaceComposerAdvancedSectionProps): React.JSX.Element {
   const t = useTranslate()
+  const hasOpenedAdvanced = useLatchedOpen(advancedOpen)
   // Why: the current checkout already exists, so nothing about creating a workspace applies to it.
   const runsInCurrentCheckout = checkoutTarget === 'current-checkout'
 
@@ -163,33 +177,31 @@ export function NewWorkspaceComposerAdvancedSection({
             </div>
           ) : null}
 
-          {selectedRepoIsGit &&
+          {hasOpenedAdvanced &&
+          selectedRepoIsGit &&
           branchesEnabled &&
           onParentWorktreeIdChange &&
           !runsInCurrentCheckout ? (
-            <ComposerParentWorktreePicker
-              repoId={repoId}
-              executionHostId={selectedRepoExecutionHostId}
-              projectId={selectedRepoProjectId}
-              value={parentWorktreeId}
-              onChange={onParentWorktreeIdChange}
-              activeFolderWorkspaceId={activeFolderWorkspaceId}
-              disabled={!advancedOpen}
-            />
+            <React.Suspense fallback={null}>
+              <LazyComposerParentWorktreePicker
+                repoId={repoId}
+                executionHostId={selectedRepoExecutionHostId}
+                projectId={selectedRepoProjectId}
+                value={parentWorktreeId}
+                onChange={onParentWorktreeIdChange}
+                activeFolderWorkspaceId={activeFolderWorkspaceId}
+                disabled={!advancedOpen}
+              />
+            </React.Suspense>
           ) : null}
 
           {runsInCurrentCheckout ? null : (
-            <div className="space-y-1">
-              <ComposerTaskNoteField
-                label={t('auto.components.NewWorkspaceComposerCard.f8728aa4f9', 'Note')}
-                placeholder={t(
-                  'auto.components.NewWorkspaceComposerCard.090cfedeb4',
-                  'Write a note'
-                )}
-                note={note}
-                onNoteChange={onNoteChange}
-              />
-            </div>
+            <ComposerTaskNoteField
+              label={t('auto.components.NewWorkspaceComposerCard.f8728aa4f9', 'Note')}
+              placeholder={t('auto.components.NewWorkspaceComposerCard.090cfedeb4', 'Write a note')}
+              note={note}
+              onNoteChange={onNoteChange}
+            />
           )}
 
           {setupControlsEnabled && setupConfig && !runsInCurrentCheckout ? (
@@ -215,20 +227,22 @@ export function NewWorkspaceComposerAdvancedSection({
             />
           ) : null}
 
-          {sparseControlsEnabled && !runsInCurrentCheckout ? (
+          {hasOpenedAdvanced && sparseControlsEnabled && !runsInCurrentCheckout ? (
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">
                 {t('auto.components.NewWorkspaceComposerCard.d861de981b', 'Sparse checkout')}
               </label>
-              <SparseCheckoutPresetSelect
-                key={repoId}
-                repoId={repoId}
-                onEditingChange={onSparseEditingChange}
-                presets={sparsePresets}
-                selectedPresetId={sparseSelectedPresetId}
-                onSelectPreset={onSparseSelectPreset}
-                disabled={!canUseSparseCheckout}
-              />
+              <React.Suspense fallback={null}>
+                <LazySparseCheckoutPresetSelect
+                  key={repoId}
+                  repoId={repoId}
+                  onEditingChange={onSparseEditingChange}
+                  presets={sparsePresets}
+                  selectedPresetId={sparseSelectedPresetId}
+                  onSelectPreset={onSparseSelectPreset}
+                  disabled={!canUseSparseCheckout}
+                />
+              </React.Suspense>
               {!canUseSparseCheckout ? (
                 <p className="text-[11px] text-muted-foreground">
                   {t(

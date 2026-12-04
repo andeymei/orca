@@ -1,4 +1,4 @@
-import type { Settings } from '@anthropic-ai/claude-agent-sdk'
+import type { Options as ClaudeAgentSdkOptions, Settings } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeStructuredAuthPolicy } from '../claude-accounts/runtime-auth/claude-structured-auth-policy'
 import type { ClaudeEnvDeps } from '../claude/structured/launch/claude-structured-child-env'
 import {
@@ -41,12 +41,22 @@ export const REFACTOR_PERMISSION_SETTINGS = {
   // the test pins the values of the four keys we mean to set.
 } satisfies Settings
 
+/**
+ * The tool fences the refactor agent rides: the SDK's allow list, its deny list and the
+ * PreToolUse gate the runner hangs on them. They are this feature's own options, so they are
+ * declared here instead of widening the structured launch type every chat shares.
+ */
+export type RefactorAgentToolOptions = Pick<
+  ClaudeAgentSdkOptions,
+  'allowedTools' | 'disallowedTools' | 'hooks'
+>
+
 export type RefactorAgentLaunch = {
   pathToClaudeCodeExecutable: string
   prefixArgs?: readonly string[]
   env: Record<string, string>
   cwd: string
-  options: ClaudeStructuredSdkOptions
+  options: ClaudeStructuredSdkOptions & RefactorAgentToolOptions
 }
 
 export async function resolveRefactorAgentLaunch(input: {

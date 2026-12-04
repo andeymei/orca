@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { writeSecureFileAsync } from '../../shared/secure-storage/secure-file-async-write'
 import { salvagingRecord } from '../../shared/validation/zod-salvage'
 import { emptyCompletionUsage, type CompletionUsage } from './completion-backend'
@@ -12,16 +13,17 @@ const COMPLETION_USAGE_RETENTION_DAYS = 30
 /** The day totals, keyed by local `YYYY-MM-DD`. */
 type CompletionUsageDays = Record<string, CompletionUsage>
 
-const completionUsageSchema = z.object({
-  inputTokens: z.number().int().nonnegative(),
-  outputTokens: z.number().int().nonnegative(),
-  cacheReadTokens: z.number().int().nonnegative()
-})
+const completionUsageSchema = lazyZodSchema(() =>
+  z.object({
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    cacheReadTokens: z.number().int().nonnegative()
+  })
+)
 
 // Why salvaging: one hand-edited day must not wipe the rest of the window.
-const completionUsageDaysSchema = salvagingRecord(
-  z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  completionUsageSchema
+const completionUsageDaysSchema = lazyZodSchema(() =>
+  salvagingRecord(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), completionUsageSchema)
 )
 
 function completionUsageFile(): string {

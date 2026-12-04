@@ -7,8 +7,7 @@ import {
 import { normalizeSearchResult } from './search-match-count'
 import { escapeRegex } from '../text/regex-escaping'
 import type { SearchFileResult, SearchOptions, SearchResult } from './code-search-types'
-import { pushSearchMatch } from './text-search-match-accumulator'
-import { compareSearchFileRank } from './search-file-classification'
+import { pushSearchMatch, sortedSearchFiles } from './text-search-match-accumulator'
 import { splitSearchGlobPatterns } from './text-search-glob-patterns'
 import {
   joinSearchRoot,
@@ -18,6 +17,7 @@ import {
 } from './text-search-paths'
 import { ripgrepMatchRanges } from '../ripgrep/ripgrep-match-offsets'
 import { decodeRipgrepLine } from '../ripgrep/ripgrep-line-decoding'
+import { ripgrepPatternModeArgs } from '../ripgrep/ripgrep-pattern-mode-args'
 import { buildGitGrepArgs } from './text-search-git-grep-args'
 
 export { buildGitGrepArgs }
@@ -74,9 +74,7 @@ export function buildRgArgs(query: string, target: string, opts: SearchOptionsLi
   if (opts.wholeWord) {
     args.push('--word-regexp')
   }
-  if (!opts.useRegex) {
-    args.push('--fixed-strings')
-  }
+  args.push(...ripgrepPatternModeArgs(query, opts.useRegex))
   if (opts.includePattern) {
     for (const pat of splitSearchGlobPatterns(opts.includePattern, 'rg')) {
       args.push('--glob', pat)
@@ -283,10 +281,7 @@ export function ingestGitGrepLine(
 
 export function finalize(acc: SearchAccumulator): SearchResult {
   return normalizeSearchResult({
-    // rg emits files in traversal order, so build output can precede the source a user searched for.
-    files: Array.from(acc.fileMap.values()).sort((left, right) =>
-      compareSearchFileRank(left.relativePath, right.relativePath)
-    ),
+    files: sortedSearchFiles(acc.fileMap),
     totalMatches: acc.totalMatches,
     truncated: acc.truncated
   })

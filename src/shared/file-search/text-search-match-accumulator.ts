@@ -1,6 +1,6 @@
 import type { SearchFileResult, SearchMatch } from './code-search-types'
 import type { SearchAccumulator } from './text-search'
-import { isGeneratedSearchPath } from './search-file-classification'
+import { compareSearchFileRank, isGeneratedSearchPath } from './search-file-classification'
 import { sliceAtCodeUnitLimit } from '../text/surrogate-safe-text-slice'
 import { ownRetainedString } from '../text/own-retained-string'
 
@@ -122,4 +122,15 @@ function isGeneratedSearchFile(
   const generated = isGeneratedSearchPath(fileResult.relativePath)
   accumulator.generatedFiles.set(fileResult.filePath, generated)
   return generated
+}
+
+/** rg reports files in a new order each run. Code-unit path order is stable, keeps each folder's
+ *  files together, and stays cheap at the result cap (natural collation measured ~10x slower).
+ *  Authored files rank first, so build output cannot bury the source a user searched for. */
+export function sortedSearchFiles(fileMap: Map<string, SearchFileResult>): SearchFileResult[] {
+  return Array.from(fileMap.values()).sort(
+    (left, right) =>
+      compareSearchFileRank(left.relativePath, right.relativePath) ||
+      (left.relativePath < right.relativePath ? -1 : 1)
+  )
 }

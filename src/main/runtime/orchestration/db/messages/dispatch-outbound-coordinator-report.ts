@@ -120,6 +120,9 @@ function isWorkerReportCandidate(
   if (!OUTBOUND_REPORT_TYPES.has(candidate.type) || isSystemReportId(candidate.id)) {
     return false
   }
+  if (isRejectedLifecycleMessage(candidate)) {
+    return false
+  }
   if (
     candidate.from === `dispatch:${dispatchId}` &&
     typeof parseJsonRecord(candidate.payload)?.setupState === 'string'
@@ -259,6 +262,11 @@ function hasRemoteOutboundReport(
 
 function isSystemReportId(id: string): boolean {
   return SYSTEM_REPORT_ID_PREFIXES.some((prefix) => id.startsWith(prefix))
+}
+
+/** A rejected lifecycle message never reached the coordinator: it is an audit record, not a report. */
+function isRejectedLifecycleMessage(candidate: CandidateMessage): boolean {
+  return parseJsonRecord(candidate.payload)?._orcaLifecycleRejection !== undefined
 }
 
 function parseJsonRecord(raw: string | null): Record<string, unknown> | null {
